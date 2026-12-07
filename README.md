@@ -75,6 +75,10 @@
 
 ทำภาพหน้าจอใหม่ใน `docs/images` ได้ด้วย `.\tools\screenshots.ps1`
 
+## สัญญาอนุญาต
+
+โค้ดใน repo นี้ใช้สัญญาอนุญาต [MIT](LICENSE) นำไปใช้ แก้ไข และแจกต่อได้ ขอแค่คงข้อความลิขสิทธิ์ไว้
+
 ## เครดิต
 
 KuroCat เป็นของ [chanke17](https://github.com/chanke17/KuroCat) ใช้สัญญาอนุญาต MIT รายละเอียดอยู่ใน [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) repo นี้เป็นแผงควบคุมภาษาไทยที่ทำเพิ่ม ไม่ได้เป็นส่วนหนึ่งของโปรเจกต์ KuroCat
