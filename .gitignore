@@ -1,0 +1,4 @@
+# Build output and downloaded programs (KuroCat.exe comes from the KuroCat releases page)
+*.exe
+build/
+*.png.tmp

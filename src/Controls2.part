@@ -1,0 +1,232 @@
+
+// แถบเลื่อน: ValueChanged ระหว่างลาก, Committed ตอนปล่อยเมาส์/ปล่อยปุ่มลูกศร
+class Slider : Painted
+{
+    public int Min = 0, Max = 100, Step = 5;
+    public Color Tint = Theme.Pink;
+    int value;
+    bool dragging;
+    public event EventHandler ValueChanged, Committed;
+
+    public Slider()
+    {
+        SetStyle(ControlStyles.Selectable, true);
+        TabStop = true;
+        Cursor = Cursors.Hand;
+        Bg = Theme.Card;
+    }
+
+    public bool Dragging { get { return dragging; } }
+
+    public int Value
+    {
+        get { return value; }
+        set { this.value = Math.Max(Min, Math.Min(Max, value)); Invalidate(); }
+    }
+
+    float KnobR { get { return 11 * Theme.S; } }
+
+    void SetFromX(int x)
+    {
+        float left = KnobR, right = Width - KnobR;
+        float k = Math.Max(0, Math.Min(1, (x - left) / Math.Max(1, right - left)));
+        int v = Min + (int)Math.Round((Max - Min) * k / Step) * Step;
+        if (v == value) return;
+        Value = v;
+        if (ValueChanged != null) ValueChanged(this, EventArgs.Empty);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e) { Focus(); dragging = true; Capture = true; SetFromX(e.X); base.OnMouseDown(e); }
+    protected override void OnMouseMove(MouseEventArgs e) { if (dragging) SetFromX(e.X); base.OnMouseMove(e); }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        if (dragging) { dragging = false; Capture = false; if (Committed != null) Committed(this, EventArgs.Empty); }
+        base.OnMouseUp(e);
+    }
+    protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        int d = e.KeyCode == Keys.Left ? -Step : e.KeyCode == Keys.Right ? Step : 0;
+        if (d != 0)
+        {
+            Value = value + d;
+            if (ValueChanged != null) ValueChanged(this, EventArgs.Empty);
+        }
+        base.OnKeyDown(e);
+    }
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        if ((e.KeyCode == Keys.Left || e.KeyCode == Keys.Right) && Committed != null) Committed(this, EventArgs.Empty);
+        base.OnKeyUp(e);
+    }
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(Bg);
+        Theme.Smooth(g);
+        float s = Theme.S, r = KnobR, th = 8 * s, cy = Height / 2f;
+        float left = r, right = Width - r;
+        float k = (value - Min) / (float)Math.Max(1, Max - Min);
+        float x = left + (right - left) * k;
+        using (GraphicsPath p = Theme.Round(new RectangleF(left - th / 2, cy - th / 2, right - left + th, th), th / 2))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(240, 232, 234))) g.FillPath(b, p);
+        using (GraphicsPath p = Theme.Round(new RectangleF(left - th / 2, cy - th / 2, x - left + th, th), th / 2))
+        using (SolidBrush b = new SolidBrush(Tint)) g.FillPath(b, p);
+        RectangleF knob = new RectangleF(x - r, cy - r, r * 2, r * 2);
+        using (SolidBrush b = new SolidBrush(Color.White)) g.FillEllipse(b, knob);
+        using (Pen pen = new Pen(Tint, (Focused ? 4 : 3) * s)) g.DrawEllipse(pen, RectangleF.Inflate(knob, -1.5f * s, -1.5f * s));
+    }
+}
+
+// ตัวเลือกชุดแมว 3×2 พร้อมรูปหน้าแมว
+class CoatPicker : Painted
+{
+    int selected = -1, hover = -1;
+    public event EventHandler Picked;
+    Font nameFont = Theme.Text(13, FontStyle.Bold);
+    const int Cols = 3;
+
+    public CoatPicker()
+    {
+        SetStyle(ControlStyles.Selectable, true);
+        TabStop = true;
+        Cursor = Cursors.Hand;
+        Bg = Theme.Card;
+    }
+
+    public int Selected { get { return selected; } set { selected = value; Invalidate(); } }
+
+    RectangleF Cell(int i)
+    {
+        float s = Theme.S, gap = 12 * s;
+        int rows = (CatLook.Coats.Length + Cols - 1) / Cols;
+        float w = (Width - gap * (Cols - 1)) / Cols, h = (Height - gap * (rows - 1)) / rows;
+        return new RectangleF((i % Cols) * (w + gap), (i / Cols) * (h + gap), w, h);
+    }
+
+    int HitTest(Point p)
+    {
+        for (int i = 0; i < CatLook.Coats.Length; i++) if (Cell(i).Contains(p)) return i;
+        return -1;
+    }
+
+    void Pick(int i)
+    {
+        if (i < 0 || i >= CatLook.Coats.Length || i == selected) return;
+        selected = i;
+        Invalidate();
+        if (Picked != null) Picked(this, EventArgs.Empty);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e) { int h = HitTest(e.Location); if (h != hover) { hover = h; Invalidate(); } base.OnMouseMove(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = -1; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { Focus(); Pick(HitTest(e.Location)); base.OnMouseDown(e); }
+    protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || k == Keys.Up || k == Keys.Down || base.IsInputKey(k); }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        int cur = Math.Max(0, selected);
+        if (e.KeyCode == Keys.Left) Pick(cur - 1);
+        if (e.KeyCode == Keys.Right) Pick(cur + 1);
+        if (e.KeyCode == Keys.Up) Pick(cur - Cols);
+        if (e.KeyCode == Keys.Down) Pick(cur + Cols);
+        base.OnKeyDown(e);
+    }
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(Bg);
+        Theme.Smooth(g);
+        float s = Theme.S;
+        for (int i = 0; i < CatLook.Coats.Length; i++)
+        {
+            RectangleF r = RectangleF.Inflate(Cell(i), -1, -1);
+            bool on = i == selected;
+            using (GraphicsPath p = Theme.Round(r, 16 * s))
+            {
+                using (SolidBrush b = new SolidBrush(on ? Theme.PinkSoft : (i == hover ? Color.FromArgb(252, 246, 243) : Color.FromArgb(249, 245, 242))))
+                    g.FillPath(b, p);
+                if (on || (Focused && ShowFocusCues && i == Math.Max(0, selected)))
+                    using (Pen pen = new Pen(Theme.Pink, 2.2f * s)) g.DrawPath(pen, p);
+            }
+            CatLook c = CatLook.Coats[i];
+            float d = Math.Min(r.Width, r.Height) * 0.52f;
+            Hero.DrawCat(g, r.X + r.Width / 2, r.Y + r.Height * 0.43f, d, true, 1f, PointF.Empty, c, CatLook.EyeColors[c.DefaultEye]);
+            Rectangle tr = Rectangle.Round(new RectangleF(r.X, r.Bottom - 26 * s, r.Width, 22 * s));
+            Theme.DrawCentered(g, c.Name, nameFont, tr, on ? Theme.PinkDeep : Theme.Ink);
+        }
+    }
+}
+
+// ตัวเลือกสีตา: จุดสีเรียงกัน
+class EyePicker : Painted
+{
+    int selected;
+    public event EventHandler Picked;
+
+    public EyePicker()
+    {
+        SetStyle(ControlStyles.Selectable, true);
+        TabStop = true;
+        Cursor = Cursors.Hand;
+        Bg = Theme.Card;
+    }
+
+    public int Selected { get { return selected; } set { selected = value; Invalidate(); } }
+
+    RectangleF Dot(int i)
+    {
+        float d = Height - 2, gap = (Width - d * CatLook.EyeColors.Length) / Math.Max(1, CatLook.EyeColors.Length - 1);
+        return new RectangleF(i * (d + gap), 1, d, d);
+    }
+
+    void Pick(int i)
+    {
+        if (i < 0 || i >= CatLook.EyeColors.Length || i == selected) return;
+        selected = i;
+        Invalidate();
+        if (Picked != null) Picked(this, EventArgs.Empty);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        Focus();
+        for (int i = 0; i < CatLook.EyeColors.Length; i++) if (Dot(i).Contains(e.Location)) Pick(i);
+        base.OnMouseDown(e);
+    }
+    protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Left) Pick(selected - 1);
+        if (e.KeyCode == Keys.Right) Pick(selected + 1);
+        base.OnKeyDown(e);
+    }
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(Bg);
+        Theme.Smooth(g);
+        float s = Theme.S;
+        for (int i = 0; i < CatLook.EyeColors.Length; i++)
+        {
+            RectangleF r = Dot(i);
+            bool on = i == selected;
+            if (on)
+                using (Pen pen = new Pen(Focused && ShowFocusCues ? Theme.PinkDeep : Theme.Pink, 2.5f * s))
+                    g.DrawEllipse(pen, RectangleF.Inflate(r, -1.5f * s, -1.5f * s));
+            RectangleF inner = RectangleF.Inflate(r, on ? -6 * s : -3 * s, on ? -6 * s : -3 * s);
+            using (SolidBrush b = new SolidBrush(CatLook.EyeColors[i])) g.FillEllipse(b, inner);
+            // รูม่านตาเล็กๆ ให้ดูเป็นตาแมว
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(150, 30, 25, 36)))
+                g.FillEllipse(b, inner.X + inner.Width * 0.42f, inner.Y + inner.Height * 0.2f, inner.Width * 0.16f, inner.Height * 0.6f);
+        }
+    }
+}

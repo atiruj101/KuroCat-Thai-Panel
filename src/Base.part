@@ -1,0 +1,560 @@
+
+// ───────────────────────── เสียงของแมว ─────────────────────────
+static class Sound
+{
+    // ค่าใน HKCU\Software\KuroCat — KeySoundProfile: 0 = ปิด, 1–4 = แบบเสียงคีย์ / PurrMode: 0 = ปิด, 1 = ตอนลูบ/หลับ, 2 = ตลอด
+    const string CatKey = @"Software\KuroCat";
+    const string PanelKey = @"Software\KuroCatThaiPanel"; // ค่าที่จำไว้ก่อนปิดเสียง
+
+    static int Read(string key, string name, int def)
+    {
+        using (RegistryKey k = Registry.CurrentUser.OpenSubKey(key))
+        {
+            object v = k == null ? null : k.GetValue(name);
+            return v is int ? (int)v : def;
+        }
+    }
+
+    static void Write(string key, string name, int value)
+    {
+        using (RegistryKey k = Registry.CurrentUser.CreateSubKey(key))
+            k.SetValue(name, value, RegistryValueKind.DWord);
+    }
+
+    public static bool IsMuted
+    {
+        get { return Read(CatKey, "KeySoundProfile", 0) == 0 && Read(CatKey, "PurrMode", 1) == 0; }
+    }
+
+    // แบบเสียงคีย์: 0 = ปิด, 1 = Linear, 2 = Tactile, 3 = Clicky, 4 = Mahjong (ตั้งตอนแมวปิดอยู่)
+    public static int KeyProfile
+    {
+        get { return Math.Max(0, Math.Min(4, Read(CatKey, "KeySoundProfile", 0))); }
+        set
+        {
+            Write(CatKey, "KeySoundProfile", Math.Max(0, Math.Min(4, value)));
+            if (value > 0 && Read(CatKey, "KeySoundVolume", 60) == 0) Write(CatKey, "KeySoundVolume", 60);
+        }
+    }
+
+    // ต้องเรียกตอนแมวปิดอยู่ เพราะแมวจะบันทึกค่าของตัวเองทับตอนปิด
+    public static void SetMuted(bool mute)
+    {
+        if (mute)
+        {
+            Write(PanelKey, "SavedKeySound", Read(CatKey, "KeySoundProfile", 0));
+            Write(PanelKey, "SavedPurr", Read(CatKey, "PurrMode", 1));
+            Write(CatKey, "KeySoundProfile", 0);
+            Write(CatKey, "PurrMode", 0);
+        }
+        else
+        {
+            int keys = Read(PanelKey, "SavedKeySound", -1);
+            int purr = Read(PanelKey, "SavedPurr", -1);
+            if (keys <= 0 && purr <= 0) { keys = 1; purr = 1; } // ไม่มีค่าเดิมที่มีเสียง: เปิดเสียงคีย์ + เสียงคราง
+            Write(CatKey, "KeySoundProfile", Math.Max(0, Math.Min(4, keys)));
+            Write(CatKey, "PurrMode", Math.Max(0, Math.Min(2, purr)));
+        }
+    }
+}
+
+// ───────────────────────── สี ฟอนต์ ขนาด ─────────────────────────
+static class Theme
+{
+    public static readonly Color Bg = Color.FromArgb(255, 248, 242);
+    public static readonly Color Card = Color.White;
+    public static readonly Color Border = Color.FromArgb(242, 228, 216);
+    public static readonly Color Ink = Color.FromArgb(46, 38, 52);
+    public static readonly Color Muted = Color.FromArgb(138, 126, 134);
+    public static readonly Color Pink = Color.FromArgb(255, 126, 158);
+    public static readonly Color PinkDeep = Color.FromArgb(236, 96, 132);
+    public static readonly Color PinkSoft = Color.FromArgb(255, 230, 237);
+    public static readonly Color Mint = Color.FromArgb(46, 190, 134);
+    public static readonly Color MintDeep = Color.FromArgb(32, 160, 110);
+    public static readonly Color MintSoft = Color.FromArgb(216, 245, 232);
+    public static readonly Color Lav = Color.FromArgb(132, 108, 224);
+    public static readonly Color LavSoft = Color.FromArgb(236, 231, 255);
+    public static readonly Color Peach = Color.FromArgb(232, 140, 58);
+    public static readonly Color PeachSoft = Color.FromArgb(255, 237, 216);
+    public static readonly Color Sky = Color.FromArgb(56, 150, 220);
+    public static readonly Color SkySoft = Color.FromArgb(222, 239, 252);
+
+    public static float S = 1f;        // ตัวคูณตามการขยายจอ (DPI)
+    public static float ForceScale = 0; // ใช้ตอนทดสอบเท่านั้น
+
+    public static int P(float v) { return (int)Math.Round(v * S); }
+    public static Rectangle R(float x, float y, float w, float h) { return new Rectangle(P(x), P(y), P(w), P(h)); }
+
+    static string thai, glyph;
+
+    static string Pick(string[] names)
+    {
+        foreach (string n in names)
+            using (Font f = new Font(n, 10f))
+                if (f.Name == n) return n;
+        return SystemFonts.MessageBoxFont.FontFamily.Name;
+    }
+
+    public static Font Text(float px, FontStyle st)
+    {
+        if (thai == null) thai = Pick(new string[] { "Leelawadee UI", "Leelawadee", "Tahoma" });
+        return new Font(thai, px * S, st, GraphicsUnit.Pixel);
+    }
+
+    public static Font Glyph(float px)
+    {
+        if (glyph == null) glyph = Pick(new string[] { "Segoe Fluent Icons", "Segoe MDL2 Assets", "Segoe UI Symbol" });
+        return new Font(glyph, px * S, FontStyle.Regular, GraphicsUnit.Pixel);
+    }
+
+    public static GraphicsPath Round(RectangleF r, float rad)
+    {
+        GraphicsPath p = new GraphicsPath();
+        float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
+        if (d <= 0) { p.AddRectangle(r); return p; }
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+
+    public static void Smooth(Graphics g)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+    }
+
+    public static void DrawCentered(Graphics g, string text, Font f, Rectangle r, Color c)
+    {
+        TextRenderer.DrawText(g, text, f, r, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+            TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+    }
+
+    // ไอคอนวงกลมสีพาสเทล
+    public static void Badge(Graphics g, RectangleF r, Color soft, Color ink, string glyphChar, float glyphPx)
+    {
+        using (SolidBrush b = new SolidBrush(soft)) g.FillEllipse(b, r);
+        using (Font f = Glyph(glyphPx))
+            TextRenderer.DrawText(g, glyphChar, f, Rectangle.Round(r), ink,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+}
+
+// ───────────────────────── ตัวควบคุมที่วาดเอง ─────────────────────────
+class Painted : Control
+{
+    public Color Bg = Theme.Bg;
+    public Painted()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                 ControlStyles.ResizeRedraw, true);
+    }
+}
+
+class Card : Painted
+{
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(Bg);
+        Theme.Smooth(g);
+        RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using (GraphicsPath p = Theme.Round(r, 20 * Theme.S))
+        {
+            using (SolidBrush b = new SolidBrush(Theme.Card)) g.FillPath(b, p);
+            using (Pen pen = new Pen(Theme.Border, Math.Max(1f, Theme.S))) g.DrawPath(pen, p);
+        }
+    }
+}
+
+class PillButton : Button
+{
+    public Color Bg = Theme.Card;
+    public Color Fill = Theme.Mint;
+    public Color HoverFill = Theme.MintDeep;
+    public Color TextColor = Color.White;
+    bool hover, down;
+
+    public PillButton()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        Cursor = Cursors.Hand;
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(Bg);
+        Theme.Smooth(g);
+        float inset = down ? Theme.S * 1.5f : 0;
+        RectangleF r = new RectangleF(inset, inset, Width - 1 - inset * 2, Height - 1 - inset * 2);
+        Color c = Enabled ? (hover ? HoverFill : Fill) : Color.FromArgb(150, Fill);
+        using (GraphicsPath p = Theme.Round(r, r.Height / 2))
+        using (SolidBrush b = new SolidBrush(c))
+            g.FillPath(b, p);
+        Theme.DrawCentered(g, Text, Font, Rectangle.Round(r), TextColor);
+        if (Focused && ShowFocusCues)
+            using (Pen pen = new Pen(Color.FromArgb(160, Color.White), Theme.S) { DashStyle = DashStyle.Dot })
+            using (GraphicsPath p = Theme.Round(RectangleF.Inflate(r, -3 * Theme.S, -3 * Theme.S), r.Height / 2))
+                g.DrawPath(pen, p);
+    }
+}
+
+// ปุ่มสี่เหลี่ยมมนมีไอคอนกลม + คำอธิบาย
+class Tile : Button
+{
+    public string GlyphChar = "";
+    public Color Soft = Theme.PinkSoft;
+    public Color Tint = Theme.PinkDeep;
+    bool hover, down;
+
+    public Tile()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        Cursor = Cursors.Hand;
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        float s = Theme.S;
+        g.Clear(Theme.Bg);
+        Theme.Smooth(g);
+        float lift = hover && !down ? 2 * s : 0;
+        RectangleF r = new RectangleF(0.5f, 0.5f + (2 * s - lift), Width - 1.5f, Height - 1.5f - 2 * s);
+        using (GraphicsPath p = Theme.Round(r, 18 * s))
+        {
+            using (SolidBrush b = new SolidBrush(hover ? Color.FromArgb(255, 252, 250) : Theme.Card)) g.FillPath(b, p);
+            using (Pen pen = new Pen(hover || Focused ? Tint : Theme.Border, Math.Max(1f, (hover ? 1.6f : 1f) * s))) g.DrawPath(pen, p);
+        }
+        float d = 40 * s;
+        Theme.Badge(g, new RectangleF(r.X + (r.Width - d) / 2, r.Y + 12 * s, d, d), Soft, Tint, GlyphChar, 19);
+        Rectangle tr = Rectangle.Round(new RectangleF(r.X + 4 * s, r.Y + 56 * s, r.Width - 8 * s, r.Height - 60 * s));
+        TextRenderer.DrawText(g, Text, Font, tr, Theme.Ink,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+    }
+}
+
+// สวิตช์เปิด/ปิด
+class Switch : CheckBox
+{
+    public Switch()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        Cursor = Cursors.Hand;
+        Text = "";
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(Theme.Card);
+        Theme.Smooth(g);
+        float s = Theme.S;
+        RectangleF track = new RectangleF(1, 1, Width - 2, Height - 2);
+        using (GraphicsPath p = Theme.Round(track, track.Height / 2))
+        using (SolidBrush b = new SolidBrush(Checked ? Theme.Mint : Color.FromArgb(222, 214, 218)))
+            g.FillPath(b, p);
+        float k = track.Height - 6 * s;
+        float x = Checked ? track.Right - k - 3 * s : track.X + 3 * s;
+        using (SolidBrush b = new SolidBrush(Color.White)) g.FillEllipse(b, x, track.Y + 3 * s, k, k);
+        if (Focused && ShowFocusCues)
+            using (Pen pen = new Pen(Theme.Lav, s))
+            using (GraphicsPath p = Theme.Round(RectangleF.Inflate(track, -0.5f, -0.5f), track.Height / 2))
+                g.DrawPath(pen, p);
+    }
+}
+
+// ตัวเลือกแบบแท็บติดกัน (ใช้เลือกภาษา)
+class Segmented : Painted
+{
+    public string[] Items = new string[0];
+    int selected;
+    public event EventHandler Changed;
+
+    public Segmented()
+    {
+        SetStyle(ControlStyles.Selectable, true);
+        TabStop = true;
+        Cursor = Cursors.Hand;
+        Bg = Theme.Card;
+    }
+
+    public int Selected
+    {
+        get { return selected; }
+        set { selected = value; Invalidate(); }
+    }
+
+    void Pick(int i)
+    {
+        i = Math.Max(0, Math.Min(Items.Length - 1, i));
+        if (i == selected) return;
+        selected = i;
+        Invalidate();
+        if (Changed != null) Changed(this, EventArgs.Empty);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e) { Focus(); Pick(e.X * Items.Length / Math.Max(1, Width)); base.OnMouseDown(e); }
+    protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Left) Pick(selected - 1);
+        if (e.KeyCode == Keys.Right) Pick(selected + 1);
+        base.OnKeyDown(e);
+    }
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(Bg);
+        Theme.Smooth(g);
+        float s = Theme.S;
+        RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using (GraphicsPath p = Theme.Round(r, r.Height / 2))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(246, 240, 236)))
+            g.FillPath(b, p);
+        float w = r.Width / Math.Max(1, Items.Length);
+        for (int i = 0; i < Items.Length; i++)
+        {
+            RectangleF cell = new RectangleF(r.X + i * w, r.Y, w, r.Height);
+            bool on = i == selected;
+            if (on)
+            {
+                RectangleF pill = RectangleF.Inflate(cell, -3 * s, -3 * s);
+                using (GraphicsPath p = Theme.Round(pill, pill.Height / 2))
+                {
+                    using (SolidBrush b = new SolidBrush(Enabled ? Theme.Pink : Color.FromArgb(150, Theme.Pink))) g.FillPath(b, p);
+                    if (Focused && ShowFocusCues) using (Pen pen = new Pen(Theme.PinkDeep, s)) g.DrawPath(pen, p);
+                }
+            }
+            Theme.DrawCentered(g, Items[i], Font, Rectangle.Round(cell), on ? Color.White : Theme.Muted);
+        }
+    }
+}
+
+// แถวในการ์ด: ไอคอนกลม + หัวข้อตัวหนา + คำอธิบาย
+class InfoRow : Painted
+{
+    public string GlyphChar = "", Head = "", Sub = "";
+    public Color Soft = Theme.PinkSoft, Tint = Theme.PinkDeep;
+    public Font HeadFont, SubFont;
+
+    public InfoRow() { Bg = Theme.Card; }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(Bg);
+        Theme.Smooth(g);
+        float s = Theme.S;
+        float d = 34 * s;
+        Theme.Badge(g, new RectangleF(0, (Height - d) / 2, d, d), Soft, Tint, GlyphChar, 16);
+        int x = (int)(d + 12 * s);
+        TextFormatFlags f = TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
+        if (Sub.Length == 0)
+        {
+            TextRenderer.DrawText(g, Head, HeadFont, new Rectangle(x, 0, Width - x, Height), Theme.Ink, f | TextFormatFlags.VerticalCenter);
+            return;
+        }
+        int hh = TextRenderer.MeasureText(g, "ก", HeadFont, Size.Empty, TextFormatFlags.NoPadding).Height;
+        int sh = TextRenderer.MeasureText(g, "ก", SubFont, Size.Empty, TextFormatFlags.NoPadding).Height;
+        int top = (Height - hh - sh) / 2;
+        TextRenderer.DrawText(g, Head, HeadFont, new Rectangle(x, top, Width - x, hh), Theme.Ink, f);
+        TextRenderer.DrawText(g, Sub, SubFont, new Rectangle(x, top + hh, Width - x, sh), Theme.Muted, f);
+    }
+}
+
+// หัวหน้าต่าง: ชื่อ + รอยเท้าแมว
+class Header : Painted
+{
+    public bool Awake;
+    Font title = Theme.Text(26, FontStyle.Bold), sub = Theme.Text(14, FontStyle.Regular);
+
+    static void Paw(Graphics g, float cx, float cy, float r, Color c, float angle)
+    {
+        GraphicsState st = g.Save();
+        g.TranslateTransform(cx, cy);
+        g.RotateTransform(angle);
+        using (SolidBrush b = new SolidBrush(c))
+        {
+            g.FillEllipse(b, -r * 0.62f, -r * 0.2f, r * 1.24f, r * 1.0f);
+            g.FillEllipse(b, -r * 0.95f, -r * 0.75f, r * 0.42f, r * 0.5f);
+            g.FillEllipse(b, -r * 0.45f, -r * 1.15f, r * 0.42f, r * 0.5f);
+            g.FillEllipse(b, r * 0.05f, -r * 1.15f, r * 0.42f, r * 0.5f);
+            g.FillEllipse(b, r * 0.52f, -r * 0.75f, r * 0.42f, r * 0.5f);
+        }
+        g.Restore(st);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        float s = Theme.S;
+        g.Clear(Bg);
+        Theme.Smooth(g);
+        TextRenderer.DrawText(g, "KuroCat", title, new Point(Theme.P(2), 0), Theme.Ink, TextFormatFlags.NoPadding);
+        Size tw = TextRenderer.MeasureText(g, "KuroCat", title, Size.Empty, TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, "เพื่อนแมวดำบนหน้าจอของคุณ", sub, new Point(tw.Width + Theme.P(12), (int)(tw.Height - 22 * s)),
+            Theme.Muted, TextFormatFlags.NoPadding);
+        Paw(g, Width - 30 * s, 30 * s, 11 * s, Color.FromArgb(120, Theme.Pink), 18);
+        Paw(g, Width - 62 * s, 16 * s, 8 * s, Color.FromArgb(80, Theme.Pink), -12);
+        Paw(g, Width - 92 * s, 33 * s, 6 * s, Color.FromArgb(55, Theme.Pink), 10);
+    }
+}
+
+// การ์ดหลัก: แมวตัวใหญ่ (หลับ/ตื่น) + สถานะ + ปุ่มเปิดปิด
+class Hero : Card
+{
+    public bool Awake, Busy, GameMode;
+    public CatLook Coat = CatLook.Coats[0];
+    public Color Eye = CatLook.EyeColors[0];
+    Font badgeFont = Theme.Text(12.5f, FontStyle.Bold), badgeGlyph = Theme.Glyph(14);
+
+    // ป้ายบอกโหมด กลางขอบบนของการ์ด (ซ่อนตอนแมวหลับ)
+    void DrawModeBadge(Graphics g)
+    {
+        float s = Theme.S;
+        string glyph = GameMode ? "" : "●";
+        Font gf = GameMode ? badgeGlyph : badgeFont;
+        string text = GameMode ? "โหมดเล่นเกม" : "โหมดปกติ";
+        Color soft = GameMode ? Theme.LavSoft : Theme.MintSoft;
+        Color ink = GameMode ? Theme.Lav : Theme.MintDeep;
+        TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.Left;
+        Size gs = TextRenderer.MeasureText(g, glyph, gf, Size.Empty, f);
+        Size ts = TextRenderer.MeasureText(g, text, badgeFont, Size.Empty, f);
+        float pad = 11 * s, gap = 6 * s, h = 26 * s;
+        float w = pad * 2 + gs.Width + gap + ts.Width;
+        RectangleF r = new RectangleF((Width - w) / 2, 14 * s, w, h);
+        using (GraphicsPath p = Theme.Round(r, h / 2))
+        using (SolidBrush b = new SolidBrush(soft))
+            g.FillPath(b, p);
+        int x = (int)(r.X + pad);
+        TextRenderer.DrawText(g, glyph, gf, new Rectangle(x, (int)r.Y, gs.Width + 2, (int)h), ink, f);
+        TextRenderer.DrawText(g, text, badgeFont, new Rectangle((int)(x + gs.Width + gap), (int)r.Y, ts.Width + 2, (int)h), ink, f);
+    }
+    public string BusyText = "";
+    public PillButton Btn;
+    public event EventHandler FaceClick;
+    System.Windows.Forms.Timer anim;
+    Stopwatch clock = Stopwatch.StartNew();
+    Font titleFont = Theme.Text(21, FontStyle.Bold), subFont = Theme.Text(14, FontStyle.Regular), zFont;
+    PointF look;
+
+    public Hero()
+    {
+        Bg = Theme.Bg;
+        zFont = Theme.Text(18, FontStyle.Bold);
+        anim = new System.Windows.Forms.Timer();
+        anim.Interval = 50;
+        anim.Tick += delegate { UpdateLook(); Invalidate(FaceBounds()); };
+        anim.Start();
+    }
+
+    float Cx { get { return Width / 2f; } }
+    float Cy { get { return 124 * Theme.S; } }
+    float D { get { return 128 * Theme.S; } }
+
+    Rectangle FaceBounds()
+    {
+        float r = 96 * Theme.S;
+        return Rectangle.Round(new RectangleF(Cx - r - 30 * Theme.S, Cy - r - 20 * Theme.S, r * 2 + 60 * Theme.S, r * 2 + 24 * Theme.S));
+    }
+
+    void UpdateLook()
+    {
+        if (!IsHandleCreated) return;
+        Point c = PointToScreen(new Point((int)Cx, (int)Cy));
+        Point m = Cursor.Position;
+        float dx = m.X - c.X, dy = m.Y - c.Y;
+        float len = (float)Math.Sqrt(dx * dx + dy * dy);
+        float k = len < 1 ? 0 : Math.Min(1f, len / (260 * Theme.S)) / len;
+        look = new PointF(dx * k, dy * k);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        float dx = e.X - Cx, dy = e.Y - Cy;
+        Cursor = dx * dx + dy * dy < 90 * 90 * Theme.S * Theme.S ? Cursors.Hand : Cursors.Default;
+        base.OnMouseMove(e);
+    }
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        float dx = e.X - Cx, dy = e.Y - Cy;
+        if (dx * dx + dy * dy < 90 * 90 * Theme.S * Theme.S && FaceClick != null) FaceClick(this, EventArgs.Empty);
+        base.OnMouseClick(e);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        Graphics g = e.Graphics;
+        Theme.Smooth(g);
+        float s = Theme.S, t = (float)clock.Elapsed.TotalSeconds;
+        float halo = 88 * s;
+        using (SolidBrush b = new SolidBrush(Awake ? Theme.MintSoft : Theme.LavSoft))
+            g.FillEllipse(b, Cx - halo, Cy - halo + 4 * s, halo * 2, halo * 2);
+
+        float bob = Awake ? 0 : (float)Math.Sin(t * 1.6) * 2 * s; // หายใจตอนหลับ
+        DrawCat(g, Cx, Cy + 10 * s + bob, D, Awake, t, look, Coat, Eye);
+
+        if (Awake)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                float a = (float)(0.5 + 0.5 * Math.Sin(t * 2.4 + i * 2.1));
+                float[] xs = { -78, 74, 62 }, ys = { -54, -64, 30 };
+                Sparkle(g, Cx + xs[i] * s, Cy + ys[i] * s, (5 + 4 * a) * s, Color.FromArgb((int)(90 + 140 * a), Theme.Peach));
+            }
+        }
+        else
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                float k = (float)((t * 0.45 + i / 3.0) % 1.0);
+                int alpha = (int)(230 * Math.Sin(k * Math.PI));
+                using (Font f = Theme.Text(12 + 12 * k, FontStyle.Bold))
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(Math.Max(0, alpha), Theme.Lav)))
+                    g.DrawString("z", f, b, Cx + (34 + 40 * k) * s, Cy - (52 + 44 * k) * s);
+            }
+        }
+
+        string title = Busy ? BusyText : (Awake ? "แมวตื่นแล้ว!" : "แมวหลับปุ๋ยอยู่");
+        string sub = Awake ? "กำลังนั่งพิมพ์งานเป็นเพื่อนคุณอยู่บนจอ" : "แตะที่แมว หรือกดปุ่มด้านล่างเพื่อปลุก";
+        Theme.DrawCentered(g, title, titleFont, Theme.R(0, 226, Width / s, 30), Theme.Ink);
+        Theme.DrawCentered(g, sub, subFont, Theme.R(0, 256, Width / s, 22), Theme.Muted);
+        if (Awake && !Busy) DrawModeBadge(g);
+    }
+
+    static void Sparkle(Graphics g, float x, float y, float r, Color c)
+    {
+        PointF[] pts = new PointF[8];
+        for (int i = 0; i < 8; i++)
+        {
+            double ang = Math.PI / 4 * i - Math.PI / 2;
+            float rr = i % 2 == 0 ? r : r * 0.32f;
+            pts[i] = new PointF(x + (float)Math.Cos(ang) * rr, y + (float)Math.Sin(ang) * rr);
+        }
+        using (SolidBrush b = new SolidBrush(c)) g.FillPolygon(b, pts);
+    }
+

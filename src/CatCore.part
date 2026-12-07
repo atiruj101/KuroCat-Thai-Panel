@@ -1,0 +1,175 @@
+// KuroCat แผงควบคุม — หน้าต่างภาษาไทยสำหรับเปิด/ปิดและตั้งค่า KuroCat.exe ที่อยู่ในโฟลเดอร์เดียวกัน
+//   KuroCatPanel.exe           เปิดแผงควบคุม
+//   KuroCatPanel.exe --toggle  เปิดแมวถ้าปิดอยู่ / ปิดแมวถ้าเปิดอยู่
+// คอมไพล์ด้วย csc ของ .NET Framework 4.x (C# 5) — ห้ามใช้ไวยากรณ์ใหม่กว่านั้น
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+static class Cat
+{
+    // ค่าเหล่านี้ตรงกับซอร์สของ KuroCat (windows/src/main.cpp)
+    const string TrayOwnerClass = "KuroCatTrayOwnerClass";
+    const int WM_APP = 0x8000;
+    const int WM_WAKE_EXISTING = WM_APP + 2;  // เรียกแมวกลับมา ปลดคลิกทะลุ และเปิดเมนู
+    const int WM_REQUEST_QUIT = WM_APP + 5;   // ขอให้แมวปิดตัวเองอย่างเรียบร้อย
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string SettingsKey = @"Software\KuroCat";
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr hWnd, out int pid);
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+
+    public static string Dir { get { return Path.GetDirectoryName(Application.ExecutablePath); } }
+    public static string Exe { get { return Path.Combine(Dir, "KuroCat.exe"); } }
+
+    static IntPtr Owner() { return FindWindow(TrayOwnerClass, null); }
+    public static bool IsRunning() { return Owner() != IntPtr.Zero; }
+
+    public static bool WaitFor(bool running, int ms)
+    {
+        for (int t = 0; t <= ms; t += 100) { if (IsRunning() == running) return true; Thread.Sleep(100); }
+        return IsRunning() == running;
+    }
+
+    public static void EnsureEnglishOnFirstRun()
+    {
+        // KuroCat ใช้ภาษาจีนถ้ายังไม่เคยตั้งภาษา — ตั้งเป็นอังกฤษให้ครั้งแรก
+        using (RegistryKey k = Registry.CurrentUser.CreateSubKey(SettingsKey))
+        {
+            if (k.GetValue("Language") == null)
+            {
+                k.SetValue("Language", 1, RegistryValueKind.DWord);
+                k.SetValue("LanguageEnglish", 1, RegistryValueKind.DWord);
+            }
+        }
+    }
+
+    public static int GetLanguage()
+    {
+        using (RegistryKey k = Registry.CurrentUser.OpenSubKey(SettingsKey))
+        {
+            object v = k == null ? null : k.GetValue("Language");
+            return v is int ? Math.Max(0, Math.Min(2, (int)v)) : 1;
+        }
+    }
+
+    public static void SetLanguage(int lang)
+    {
+        using (RegistryKey k = Registry.CurrentUser.CreateSubKey(SettingsKey))
+        {
+            k.SetValue("Language", lang, RegistryValueKind.DWord);
+            k.SetValue("LanguageEnglish", lang == 1 ? 1 : 0, RegistryValueKind.DWord);
+        }
+    }
+
+    public static bool Start(bool asAdmin)
+    {
+        if (!File.Exists(Exe))
+        {
+            MessageBox.Show("ไม่พบไฟล์ KuroCat.exe ในโฟลเดอร์\n" + Dir, "KuroCat", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
+        }
+        EnsureEnglishOnFirstRun();
+        ProcessStartInfo psi = new ProcessStartInfo(Exe);
+        psi.WorkingDirectory = Dir;
+        psi.UseShellExecute = true;
+        if (asAdmin) { psi.Verb = "runas"; psi.Arguments = "--takeover --no-elevate"; }
+        try { Process.Start(psi); return true; }
+        catch (Win32Exception) { return false; } // กดยกเลิกที่หน้าต่าง UAC
+    }
+
+    public static void Stop()
+    {
+        IntPtr owner = Owner();
+        if (owner == IntPtr.Zero) return;
+        PostMessage(owner, WM_REQUEST_QUIT, IntPtr.Zero, IntPtr.Zero);
+        WaitFor(false, 6000);
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr proc, int access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, out int info, int len, out int retLen);
+    const int PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, TOKEN_QUERY = 8, TokenElevation = 20, ERROR_ACCESS_DENIED = 5;
+
+    // เปิด process/โทเคนไม่ได้เพราะ "ไม่มีสิทธิ์" แปลว่าแมวมีสิทธิ์สูงกว่าเรา = โหมดเกม (วิธีเดียวกับที่ KuroCat ใช้)
+    internal static bool ElevationFromOpenResult(bool opened, int lastError, bool tokenElevated)
+    {
+        return opened ? tokenElevated : lastError == ERROR_ACCESS_DENIED;
+    }
+
+    // แมวที่กำลังรันอยู่ใน "โหมดเล่นเกม" (สิทธิ์แอดมิน) หรือไม่ — แมวไม่ได้รันคืนค่า false
+    public static bool IsElevated()
+    {
+        IntPtr owner = Owner();
+        if (owner == IntPtr.Zero) return false;
+        int pid;
+        GetWindowThreadProcessId(owner, out pid);
+        IntPtr proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (proc == IntPtr.Zero) return ElevationFromOpenResult(false, Marshal.GetLastWin32Error(), false);
+        try
+        {
+            IntPtr token;
+            if (!OpenProcessToken(proc, TOKEN_QUERY, out token)) return ElevationFromOpenResult(false, Marshal.GetLastWin32Error(), false);
+            try
+            {
+                int elevated, len;
+                bool ok = GetTokenInformation(token, TokenElevation, out elevated, 4, out len);
+                return ElevationFromOpenResult(true, 0, ok && elevated != 0);
+            }
+            finally { CloseHandle(token); }
+        }
+        finally { CloseHandle(proc); }
+    }
+
+    // เปิดแมวแบบปกติ และห้ามแมวขอสิทธิ์แอดมินเอง (ใช้ตอน "กลับโหมดปกติ")
+    public static bool StartNormal()
+    {
+        if (!File.Exists(Exe)) return Start(false);
+        EnsureEnglishOnFirstRun();
+        ProcessStartInfo psi = new ProcessStartInfo(Exe, "--no-elevate");
+        psi.WorkingDirectory = Dir;
+        psi.UseShellExecute = true;
+        try { Process.Start(psi); return true; }
+        catch (Win32Exception) { return false; }
+    }
+
+    public static void OpenMenu()
+    {
+        IntPtr owner = Owner();
+        if (owner == IntPtr.Zero) return;
+        int pid;
+        GetWindowThreadProcessId(owner, out pid);
+        AllowSetForegroundWindow(pid);
+        PostMessage(owner, WM_WAKE_EXISTING, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    public static bool AutoStart
+    {
+        get
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey))
+                return k != null && k.GetValue("KuroCat") != null;
+        }
+        set
+        {
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunKey))
+            {
+                // ใช้ชื่อและรูปแบบเดียวกับที่ KuroCat ตั้งเอง จึงตรงกับสวิตช์ในหน้าตั้งค่าของแมว
+                if (value) k.SetValue("KuroCat", "\"" + Exe + "\" --no-elevate");
+                else if (k.GetValue("KuroCat") != null) k.DeleteValue("KuroCat");
+            }
+        }
+    }
+}

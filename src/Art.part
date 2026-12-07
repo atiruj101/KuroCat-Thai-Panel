@@ -1,0 +1,231 @@
+
+    static PointF Pt(float x, float y) { return new PointF(x, y); }
+
+    // วาดหน้าแมวตามชุด (coat) และสีตา — ใช้ทั้งแมวตัวใหญ่และรูปในตัวเลือกชุด
+    public static void DrawCat(Graphics g, float cx, float cy, float D, bool awake, float t, PointF look, CatLook coat, Color eye)
+    {
+        Color earPink = Color.FromArgb(255, 170, 192);
+        using (SolidBrush b = new SolidBrush(coat.Ear))
+        {
+            g.FillPolygon(b, new PointF[] { Pt(cx - .47f * D, cy - .04f * D), Pt(cx - .40f * D, cy - .60f * D), Pt(cx - .05f * D, cy - .36f * D) });
+            g.FillPolygon(b, new PointF[] { Pt(cx + .47f * D, cy - .04f * D), Pt(cx + .40f * D, cy - .60f * D), Pt(cx + .05f * D, cy - .36f * D) });
+        }
+        RectangleF head = new RectangleF(cx - .52f * D, cy - .44f * D, 1.04f * D, .88f * D);
+        using (SolidBrush b = new SolidBrush(coat.Fur)) g.FillEllipse(b, head);
+
+        // ลวดลายบนหน้า (ตัดให้อยู่ในหัว)
+        using (GraphicsPath hp = new GraphicsPath())
+        {
+            hp.AddEllipse(head);
+            Region old = g.Clip;
+            g.SetClip(hp, CombineMode.Intersect);
+            if (!coat.Mask.IsEmpty)
+                using (SolidBrush b = new SolidBrush(coat.Mask)) g.FillEllipse(b, cx - .34f * D, cy - .18f * D, .68f * D, .56f * D);
+            if (!coat.Muzzle.IsEmpty)
+                using (SolidBrush b = new SolidBrush(coat.Muzzle)) g.FillEllipse(b, cx - .28f * D, cy + .0f * D, .56f * D, .46f * D);
+            if (!coat.Stripe.IsEmpty)
+                using (Pen pen = new Pen(coat.Stripe, .04f * D))
+                {
+                    pen.StartCap = pen.EndCap = LineCap.Round;
+                    g.DrawLine(pen, cx, cy - .44f * D, cx, cy - .28f * D);
+                    g.DrawLine(pen, cx - .11f * D, cy - .43f * D, cx - .09f * D, cy - .30f * D);
+                    g.DrawLine(pen, cx + .11f * D, cy - .43f * D, cx + .09f * D, cy - .30f * D);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        g.DrawLine(pen, cx + side * .53f * D, cy - .02f * D, cx + side * .40f * D, cy + .01f * D);
+                        g.DrawLine(pen, cx + side * .53f * D, cy + .07f * D, cx + side * .41f * D, cy + .08f * D);
+                    }
+                }
+            g.Clip = old;
+        }
+
+        using (SolidBrush b = new SolidBrush(earPink))
+        {
+            g.FillPolygon(b, new PointF[] { Pt(cx - .40f * D, cy - .18f * D), Pt(cx - .37f * D, cy - .48f * D), Pt(cx - .17f * D, cy - .35f * D) });
+            g.FillPolygon(b, new PointF[] { Pt(cx + .40f * D, cy - .18f * D), Pt(cx + .37f * D, cy - .48f * D), Pt(cx + .17f * D, cy - .35f * D) });
+        }
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(110, 255, 140, 170)))
+        {
+            g.FillEllipse(b, cx - .40f * D, cy + .10f * D, .17f * D, .09f * D);
+            g.FillEllipse(b, cx + .23f * D, cy + .10f * D, .17f * D, .09f * D);
+        }
+
+        Color pupil = Color.FromArgb(30, 25, 36);
+        float ey = cy - .03f * D, ex = .20f * D;
+        bool blink = awake && (t % 4.2f) < 0.14f;
+        for (int side = -1; side <= 1; side += 2)
+        {
+            float x = cx + side * ex;
+            if (awake && !blink)
+            {
+                using (SolidBrush b = new SolidBrush(eye))
+                    g.FillEllipse(b, x - .10f * D, ey - .11f * D, .20f * D, .22f * D);
+                float px = x + look.X * .04f * D, py = ey + look.Y * .04f * D;
+                using (SolidBrush b = new SolidBrush(pupil))
+                    g.FillEllipse(b, px - .04f * D, py - .085f * D, .08f * D, .17f * D);
+                using (SolidBrush b = new SolidBrush(Color.White))
+                    g.FillEllipse(b, x - .065f * D, ey - .085f * D, .05f * D, .05f * D);
+            }
+            else
+            {
+                using (Pen pen = new Pen(coat.Line, .03f * D))
+                {
+                    pen.StartCap = pen.EndCap = LineCap.Round;
+                    g.DrawArc(pen, x - .085f * D, ey - .06f * D, .17f * D, .10f * D, 10, 160);
+                }
+            }
+        }
+
+        using (SolidBrush b = new SolidBrush(earPink))
+            g.FillPolygon(b, new PointF[] { Pt(cx - .04f * D, cy + .09f * D), Pt(cx + .04f * D, cy + .09f * D), Pt(cx, cy + .135f * D) });
+        using (Pen pen = new Pen(Color.FromArgb(170, coat.Line), .02f * D))
+        {
+            pen.StartCap = pen.EndCap = LineCap.Round;
+            g.DrawArc(pen, cx - .075f * D, cy + .095f * D, .075f * D, .07f * D, 10, 160);
+            g.DrawArc(pen, cx, cy + .095f * D, .075f * D, .07f * D, 10, 160);
+        }
+        using (Pen pen = new Pen(Color.FromArgb(150, coat.Line), .013f * D))
+        {
+            pen.StartCap = pen.EndCap = LineCap.Round;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                g.DrawLine(pen, cx + side * .28f * D, cy + .10f * D, cx + side * .56f * D, cy + .05f * D);
+                g.DrawLine(pen, cx + side * .28f * D, cy + .155f * D, cx + side * .56f * D, cy + .18f * D);
+            }
+        }
+    }
+}
+
+// ───────────────────────── ชุดแมวในตัว + สีตา (ตรงกับ KuroCat) ─────────────────────────
+class CatLook
+{
+    public string Name;
+    public Color Fur, Ear, Mask, Muzzle, Stripe, Line;
+    public int DefaultEye; // EyeTheme ที่ KuroCat ตั้งให้เมื่อเลือกชุดนี้
+
+    static CatLook Make(string name, Color fur, Color ear, Color mask, Color muzzle, Color stripe, Color line, int eye)
+    {
+        CatLook c = new CatLook();
+        c.Name = name; c.Fur = fur; c.Ear = ear; c.Mask = mask; c.Muzzle = muzzle; c.Stripe = stripe; c.Line = line; c.DefaultEye = eye;
+        return c;
+    }
+
+    static Color C(int r, int g, int b) { return Color.FromArgb(r, g, b); }
+    static readonly Color Milk = C(242, 238, 228);
+    static readonly Color LightLine = C(236, 228, 240);
+
+    // ลำดับตรงกับ CoatTheme ของ KuroCat: 0 ดำ, 1 วิเชียรมาศ, 2 อเมริกันชอร์ตแฮร์, 3 ส้มขาว, 4 Dazed, 5 Tabby
+    public static readonly CatLook[] Coats = {
+        Make("ดำคลาสสิก", C(36, 31, 42), C(36, 31, 42), Color.Empty, Color.Empty, Color.Empty, LightLine, 0),
+        Make("วิเชียรมาศ", C(246, 239, 228), C(53, 38, 31), Color.FromArgb(235, 72, 54, 44), Color.Empty, Color.Empty, C(70, 52, 42), 1),
+        Make("สลิดเงิน", C(194, 197, 193), C(194, 197, 193), Color.Empty, Milk, C(85, 89, 90), C(70, 72, 74), 5),
+        Make("ส้มขาว", C(216, 170, 115), C(216, 170, 115), Color.Empty, Milk, C(165, 117, 67), C(110, 80, 50), 2),
+        Make("แมวมึน", C(78, 87, 146), C(85, 95, 155), Color.Empty, C(255, 241, 205), Color.Empty, C(60, 66, 110), 4),
+        Make("ลายสลิด", C(202, 180, 149), C(103, 86, 66), Color.Empty, C(239, 231, 213), C(104, 85, 65), C(90, 72, 55), 6),
+    };
+
+    // ลำดับตรงกับ EyeTheme ของ KuroCat
+    public static readonly Color[] EyeColors = {
+        C(201, 242, 64), C(176, 218, 242), C(250, 194, 56), C(115, 235, 245), C(217, 173, 85), C(218, 178, 87), C(191, 179, 102),
+    };
+    public static readonly string[] EyeNames = {
+        "เขียวมะนาว", "ฟ้าอ่อน", "อำพันสด", "ฟ้าน้ำแข็ง", "อำพันนุ่ม", "น้ำตาลเฮเซล", "ทองมะกอก",
+    };
+}
+
+// ───────────────────────── ค่าตั้งของแมวใน registry ─────────────────────────
+static class Prefs
+{
+    const string Key = @"Software\KuroCat";
+
+    public static int Read(string name, int def)
+    {
+        using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Key))
+        {
+            object v = k == null ? null : k.GetValue(name);
+            return v is int ? (int)v : def;
+        }
+    }
+
+    static void Write(string name, int value)
+    {
+        using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Key)) k.SetValue(name, value, RegistryValueKind.DWord);
+    }
+
+    static int Clamp(int v, int lo, int hi) { return Math.Max(lo, Math.Min(hi, v)); }
+
+    public static int Coat { get { return Clamp(Read("CoatTheme", 0), 0, CatLook.Coats.Length - 1); } }
+    public static int Eye { get { return Clamp(Read("EyeTheme", 0), 0, CatLook.EyeColors.Length - 1); } }
+    public static int ScalePct { get { return Clamp(Read("ScalePct", 100), 45, 250); } }
+    public static int KeyVolume { get { return Clamp(Read("KeySoundVolume", 60), 0, 100); } }
+    public static int PurrVolume { get { return Clamp(Read("PurrVolume", 55), 0, 100); } }
+
+    public static bool HasCustomSkin
+    {
+        get
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Key))
+            {
+                string s = k == null ? null : k.GetValue("CustomSkin") as string;
+                return !string.IsNullOrEmpty(s);
+            }
+        }
+    }
+
+    // ทำแบบเดียวกับเมนู "ชุดแมว" ของ KuroCat: ถอดชุดจากร้าน ตั้งชุด และใช้สีตาประจำชุด
+    public static void SetCoat(int i)
+    {
+        i = Clamp(i, 0, CatLook.Coats.Length - 1);
+        using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Key)) k.SetValue("CustomSkin", "", RegistryValueKind.String);
+        Write("CoatTheme", i);
+        Write("EyeTheme", CatLook.Coats[i].DefaultEye);
+        Write("OverrideSkinIris", 0);
+    }
+
+    public static void SetEye(int e) { Write("EyeTheme", Clamp(e, 0, CatLook.EyeColors.Length - 1)); Write("OverrideSkinIris", 1); }
+    public static void SetScalePct(int p) { Write("ScalePct", Clamp(p, 45, 250)); }
+    public static void SetKeyVolume(int v) { Write("KeySoundVolume", Clamp(v, 0, 100)); }
+    public static void SetPurrVolume(int v) { Write("PurrVolume", Clamp(v, 0, 100)); }
+}
+
+// ───────────────────────── รวมการเปลี่ยนค่า แล้วรีสตาร์ทแมวครั้งเดียว ─────────────────────────
+class Pending
+{
+    readonly Dictionary<string, Action> map = new Dictionary<string, Action>();
+    readonly List<string> order = new List<string>();
+    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+    public event EventHandler Due;
+
+    public Pending(int delayMs)
+    {
+        timer.Interval = delayMs;
+        timer.Tick += delegate { timer.Stop(); if (Due != null) Due(this, EventArgs.Empty); };
+    }
+
+    public bool Any { get { return order.Count > 0; } }
+
+    // ค่าเดียวกันกดซ้ำ ใช้ค่าล่าสุด และเริ่มนับเวลาใหม่
+    public void Put(string key, Action write)
+    {
+        if (map.ContainsKey(key)) order.Remove(key);
+        map[key] = write;
+        order.Add(key);
+        timer.Stop();
+        timer.Start();
+    }
+
+    public void Remove(string key) { if (map.Remove(key)) order.Remove(key); }
+
+    public void Now() { timer.Stop(); if (Due != null) Due(this, EventArgs.Empty); }
+    public void Later() { timer.Stop(); timer.Start(); }
+
+    public Action[] Take()
+    {
+        List<Action> list = new List<Action>();
+        foreach (string k in order) list.Add(map[k]);
+        map.Clear();
+        order.Clear();
+        timer.Stop();
+        return list.ToArray();
+    }
+}

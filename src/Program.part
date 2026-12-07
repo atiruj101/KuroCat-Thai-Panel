@@ -1,0 +1,39 @@
+static class Program
+{
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int cmd);
+
+    public static void InitScale()
+    {
+        try { SetProcessDPIAware(); } catch { }
+        using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Theme.S = g.DpiX / 96f;
+        if (Theme.ForceScale > 0) Theme.S = Theme.ForceScale;
+    }
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        if (args.Length > 0 && args[0].Equals("--toggle", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Cat.IsRunning()) Cat.Stop(); else Cat.Start(false);
+            return;
+        }
+
+        bool created;
+        using (Mutex m = new Mutex(true, "Local\\KuroCatThaiPanel", out created))
+        {
+            if (!created)
+            {
+                IntPtr w = FindWindow(null, "KuroCat แผงควบคุม");
+                if (w != IntPtr.Zero) { ShowWindow(w, 9); SetForegroundWindow(w); }
+                return;
+            }
+            InitScale();
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new PanelForm());
+        }
+    }
+}

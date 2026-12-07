@@ -1,0 +1,507 @@
+
+// ───────────────────────── หน้าต่างหลัก ─────────────────────────
+class PanelForm : Form
+{
+    Panel body;
+    Header header;
+    Hero hero;
+    Tile menuTile, soundTile, gameTile, shopTile;
+    Card right;
+    Segmented tabs;
+    Panel[] pages;
+    Switch autoStart;
+    Segmented lang, keys;
+    CoatPicker coats;
+    EyePicker eyes;
+    Slider size, keyVol, purrVol;
+    Label eyeLabel, sizeVal, keyVolVal, purrVolVal, customNote;
+    ToolTip tips;
+    Pending pending;
+    System.Windows.Forms.Timer poll;
+    bool busy, loading, gameMode;
+
+    const float W = 768, H = 594; // ขนาดหน้าต่างก่อนคูณการขยายจอ
+    const float PW = 324;         // ความกว้างเนื้อหาในการ์ดขวา
+
+    public PanelForm()
+    {
+        Text = "KuroCat แผงควบคุม";
+        AutoScaleMode = AutoScaleMode.None;
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        MaximizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Theme.Bg;
+        Font = Theme.Text(14, FontStyle.Regular);
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+
+        // จอเล็กหรือขยายมากจนหน้าต่างล้นจอ: ย่อความสูงแล้วให้เลื่อนได้
+        Rectangle work = Screen.PrimaryScreen.WorkingArea;
+        int chrome = SystemInformation.CaptionHeight + SystemInformation.FixedFrameBorderSize.Height * 2 + Theme.P(8);
+        int wantW = Theme.P(W), wantH = Theme.P(H);
+        bool tooTall = wantH + chrome > work.Height;
+        ClientSize = new Size(wantW + (tooTall ? SystemInformation.VerticalScrollBarWidth : 0),
+                              tooTall ? work.Height - chrome : wantH);
+
+        body = new Panel();
+        body.Dock = DockStyle.Fill;
+        body.AutoScroll = true;
+        body.BackColor = Theme.Bg;
+        Controls.Add(body);
+
+        tips = new ToolTip();
+        tips.AutoPopDelay = 15000;
+
+        pending = new Pending(1200);
+        pending.Due += delegate { ApplyPending(); };
+
+        header = new Header();
+        header.Bounds = Theme.R(20, 16, W - 40, 48);
+        body.Controls.Add(header);
+
+        BuildLeft();
+        BuildRight();
+
+        body.Controls.Add(MakeLink("เปิดโฟลเดอร์โปรแกรม", 20, 564, ContentAlignment.TopLeft,
+            delegate { Open("explorer.exe", "\"" + Cat.Dir + "\""); }));
+        body.Controls.Add(MakeLink("เว็บไซต์ KuroCat", W - 20 - 220, 564, ContentAlignment.TopRight,
+            delegate { Open("https://kurocat.cc/en/"); }));
+
+        poll = new System.Windows.Forms.Timer();
+        poll.Interval = 1000;
+        poll.Tick += delegate { if (!busy) RefreshState(); };
+        poll.Start();
+        RefreshState();
+    }
+
+    // ── คอลัมน์ซ้าย: แมว + ปุ่มลัด ──
+    void BuildLeft()
+    {
+        hero = new Hero();
+        hero.Bounds = Theme.R(16, 76, 360, 348);
+        hero.FaceClick += delegate { Toggle(); };
+        body.Controls.Add(hero);
+
+        hero.Btn = new PillButton();
+        hero.Btn.Bounds = Theme.R(28, 290, 304, 44);
+        hero.Btn.Font = Theme.Text(17, FontStyle.Bold);
+        hero.Btn.Click += delegate { Toggle(); };
+        hero.Controls.Add(hero.Btn);
+
+        float tw = (360 - 3 * 12) / 4f;
+        menuTile = MakeTile("ตั้งค่า\nและชุดแมว", "", Theme.PinkSoft, Theme.PinkDeep, 16, tw);
+        soundTile = MakeTile("ปิดเสียง\nแมว", "", Theme.SkySoft, Theme.Sky, 16 + (tw + 12), tw);
+        gameTile = MakeTile("โหมด\nเล่นเกม", "", Theme.LavSoft, Theme.Lav, 16 + (tw + 12) * 2, tw);
+        shopTile = MakeTile("ร้าน\nชุดแมว", "", Theme.PeachSoft, Theme.Peach, 16 + (tw + 12) * 3, tw);
+        menuTile.Click += delegate { OpenMenu(); };
+        soundTile.Click += delegate { ToggleSound(); };
+        gameTile.Click += delegate { if (gameMode) BackToNormal(); else AdminMode(); };
+        shopTile.Click += delegate { Open("https://workshop.kurocat.cc/"); };
+        tips.SetToolTip(menuTile, "เปิดเมนูของแมว (มีตั้งค่าเพิ่มเติมอีกเยอะ)\nยังเรียกแมวที่หายไปกลับมา และปลดโหมดคลิกทะลุให้ด้วย");
+        tips.SetToolTip(soundTile, "ปิด/เปิดเสียงทั้งหมดของแมว (เสียงคีย์บอร์ด และเสียงแมวคราง)\nตอนเปิดเสียงกลับ จะได้ค่าเดิมก่อนปิด");
+        tips.SetToolTip(shopTile, "เว็บไซต์รวมชุดแมวให้ดาวน์โหลดฟรี");
+    }
+
+    // ── คอลัมน์ขวา: การ์ดเดียวมีแท็บ ──
+    void BuildRight()
+    {
+        right = new Card();
+        right.Bounds = Theme.R(392, 76, 360, 474);
+        body.Controls.Add(right);
+
+        tabs = new Segmented();
+        tabs.Items = new string[] { "แต่งตัว", "เสียง", "ตั้งค่า", "เคล็ดลับ" };
+        tabs.Font = Theme.Text(13.5f, FontStyle.Bold);
+        tabs.Bounds = Theme.R(18, 16, PW, 36);
+        tabs.Changed += delegate { ShowPage(tabs.Selected); };
+        right.Controls.Add(tabs);
+
+        pages = new Panel[4];
+        for (int i = 0; i < 4; i++)
+        {
+            pages[i] = new Panel();
+            pages[i].BackColor = Theme.Card;
+            pages[i].Bounds = Theme.R(18, 66, PW, 396);
+            pages[i].Visible = i == 0;
+            right.Controls.Add(pages[i]);
+        }
+        BuildLookPage(pages[0]);
+        BuildSoundPage(pages[1]);
+        BuildSettingsPage(pages[2]);
+        BuildTipsPage(pages[3]);
+    }
+
+    void ShowPage(int i)
+    {
+        for (int k = 0; k < pages.Length; k++) pages[k].Visible = k == i;
+    }
+
+    void BuildLookPage(Panel p)
+    {
+        p.Controls.Add(MakeLabel("ชุดแมว", Theme.Text(14.5f, FontStyle.Bold), Theme.Ink, 0, 0, 120, 24));
+        customNote = MakeLabel("ตอนนี้ใส่ชุดจากร้านอยู่", Theme.Text(12.5f, FontStyle.Regular), Theme.PinkDeep, 120, 2, PW - 120, 22);
+        customNote.TextAlign = ContentAlignment.MiddleRight;
+        customNote.Visible = false;
+        p.Controls.Add(customNote);
+
+        coats = new CoatPicker();
+        coats.Bounds = Theme.R(0, 28, PW, 212);
+        coats.Picked += delegate
+        {
+            int c = coats.Selected;
+            hero.Coat = CatLook.Coats[c];
+            hero.Eye = CatLook.EyeColors[CatLook.Coats[c].DefaultEye];
+            eyes.Selected = CatLook.Coats[c].DefaultEye;
+            SetEyeLabel(eyes.Selected);
+            customNote.Visible = false;
+            hero.Invalidate();
+            pending.Remove("eye"); // เลือกชุดใหม่ = ใช้สีตาประจำชุด
+            pending.Put("coat", delegate { Prefs.SetCoat(c); });
+        };
+        p.Controls.Add(coats);
+        tips.SetToolTip(coats, "กดเลือกชุดแมว (ใช้สีตาประจำชุดให้อัตโนมัติ)");
+
+        eyeLabel = MakeLabel("สีตา", Theme.Text(14.5f, FontStyle.Bold), Theme.Ink, 0, 252, PW, 24);
+        p.Controls.Add(eyeLabel);
+        eyes = new EyePicker();
+        eyes.Bounds = Theme.R(0, 280, PW, 34);
+        eyes.Picked += delegate
+        {
+            int e = eyes.Selected;
+            hero.Eye = CatLook.EyeColors[e];
+            hero.Invalidate();
+            SetEyeLabel(e);
+            pending.Put("eye", delegate { Prefs.SetEye(e); });
+        };
+        p.Controls.Add(eyes);
+
+        p.Controls.Add(MakeLabel("ขนาดแมว", Theme.Text(14.5f, FontStyle.Bold), Theme.Ink, 0, 328, 160, 24));
+        sizeVal = MakeLabel("100%", Theme.Text(14, FontStyle.Bold), Theme.PinkDeep, PW - 80, 328, 80, 24);
+        sizeVal.TextAlign = ContentAlignment.MiddleRight;
+        p.Controls.Add(sizeVal);
+        size = new Slider();
+        size.Min = 50; size.Max = 200; size.Step = 5;
+        size.Bounds = Theme.R(0, 356, PW, 30);
+        size.ValueChanged += delegate { sizeVal.Text = size.Value + "%"; };
+        size.Committed += delegate { int v = size.Value; pending.Put("size", delegate { Prefs.SetScalePct(v); }); };
+        p.Controls.Add(size);
+        tips.SetToolTip(size, "เลื่อนเพื่อปรับขนาดแมวบนจอ (50% – 200%)");
+    }
+
+    void BuildSoundPage(Panel p)
+    {
+        p.Controls.Add(MakeRow("", "เสียงคีย์บอร์ด", "ดังทุกครั้งที่คุณพิมพ์", Theme.PeachSoft, Theme.Peach, 0, 0, PW, 46));
+        keys = new Segmented();
+        keys.Items = new string[] { "ปิด", "นุ่มๆ", "กึกๆ", "แกร๊กๆ", "มาจ๊อง" };
+        keys.Font = Theme.Text(13, FontStyle.Bold);
+        keys.Bounds = Theme.R(0, 54, PW, 34);
+        keys.Changed += delegate
+        {
+            if (loading) return;
+            int k = keys.Selected;
+            pending.Put("keys", delegate { Sound.KeyProfile = k; });
+        };
+        p.Controls.Add(keys);
+        tips.SetToolTip(keys, "เลือกเสียงตอนกดคีย์บอร์ด\nนุ่มๆ = สวิตช์ Linear, กึกๆ = Tactile, แกร๊กๆ = Clicky, มาจ๊อง = เสียงไพ่มาจ๊อง");
+        keyVol = AddVolumeRow(p, 100, Theme.Peach, out keyVolVal, "keyvol", delegate(int v) { Prefs.SetKeyVolume(v); });
+
+        Panel line = new Panel();
+        line.BackColor = Theme.Border;
+        line.Bounds = new Rectangle(0, Theme.P(150), Theme.P(PW), Math.Max(1, Theme.P(1)));
+        p.Controls.Add(line);
+
+        p.Controls.Add(MakeRow("", "เสียงแมวคราง", "ตอนลูบหัวแมว หรือตอนแมวหลับ", Theme.PinkSoft, Theme.PinkDeep, 0, 164, PW, 46));
+        purrVol = AddVolumeRow(p, 218, Theme.Pink, out purrVolVal, "purrvol", delegate(int v) { Prefs.SetPurrVolume(v); });
+
+        Label note = MakeLabel("อยากให้เงียบทั้งหมด กดปุ่ม \"ปิดเสียงแมว\" ทางซ้ายได้เลย",
+            Theme.Text(13, FontStyle.Regular), Theme.Muted, 0, 272, PW, 44);
+        note.TextAlign = ContentAlignment.TopLeft;
+        p.Controls.Add(note);
+    }
+
+    Slider AddVolumeRow(Panel p, float y, Color tint, out Label val, string key, Action<int> write)
+    {
+        p.Controls.Add(MakeLabel("ความดัง", Theme.Text(13.5f, FontStyle.Regular), Theme.Muted, 0, y + 2, 70, 26));
+        Label v = MakeLabel("60%", Theme.Text(13.5f, FontStyle.Bold), Theme.Ink, PW - 52, y + 2, 52, 26);
+        v.TextAlign = ContentAlignment.MiddleRight;
+        p.Controls.Add(v);
+        Slider s = new Slider();
+        s.Min = 0; s.Max = 100; s.Step = 5;
+        s.Tint = tint;
+        s.Bounds = Theme.R(72, y, PW - 72 - 58, 30);
+        s.ValueChanged += delegate { v.Text = s.Value + "%"; };
+        s.Committed += delegate { int x = s.Value; pending.Put(key, delegate { write(x); }); };
+        p.Controls.Add(s);
+        val = v;
+        return s;
+    }
+
+    void BuildSettingsPage(Panel p)
+    {
+        p.Controls.Add(MakeRow("", "เปิดแมวเองตอนเปิดเครื่อง", "", Theme.MintSoft, Theme.MintDeep, 0, 0, 250, 48));
+        autoStart = new Switch();
+        autoStart.Bounds = Theme.R(PW - 52, 10, 52, 28);
+        autoStart.CheckedChanged += delegate { if (!loading) Cat.AutoStart = autoStart.Checked; };
+        p.Controls.Add(autoStart);
+        tips.SetToolTip(autoStart, "เปิด/ปิด ให้แมวขึ้นมาเองทุกครั้งที่เปิดคอมพิวเตอร์");
+
+        Panel line = new Panel();
+        line.BackColor = Theme.Border;
+        line.Bounds = new Rectangle(0, Theme.P(58), Theme.P(PW), Math.Max(1, Theme.P(1)));
+        p.Controls.Add(line);
+
+        p.Controls.Add(MakeRow("", "ภาษาในเมนูแมว", "", Theme.SkySoft, Theme.Sky, 0, 66, 170, 48));
+        lang = new Segmented();
+        lang.Items = new string[] { "中文", "EN", "RU" };
+        lang.Font = Theme.Text(13, FontStyle.Bold);
+        lang.Bounds = Theme.R(PW - 150, 74, 150, 32);
+        lang.Changed += delegate
+        {
+            if (loading) return;
+            int l = lang.Selected;
+            pending.Put("lang", delegate { Cat.SetLanguage(l); });
+        };
+        p.Controls.Add(lang);
+        tips.SetToolTip(lang, "ภาษาในเมนูคลิกขวาและหน้าตั้งค่าของแมว\n中文 = จีน, EN = อังกฤษ, RU = รัสเซีย (ตัวแมวยังไม่มีภาษาไทย)");
+
+        Label note = MakeLabel(
+            "ป้ายบนการ์ดแมวบอกโหมด: สีเขียว = โหมดปกติ, สีม่วง = โหมดเล่นเกม (ใช้กับเกมที่รันแบบแอดมิน)\n\n" +
+            "ตั้งค่าอื่นๆ เพิ่มเติม กดปุ่ม \"ตั้งค่าและชุดแมว\" ทางซ้าย แล้วเลือก Settings...",
+            Theme.Text(13, FontStyle.Regular), Theme.Muted, 0, 132, PW, 150);
+        note.TextAlign = ContentAlignment.TopLeft;
+        p.Controls.Add(note);
+    }
+
+    void BuildTipsPage(Panel p)
+    {
+        string[,] rows = {
+            { "", "คลิกขวาที่แมว", "เปิดเมนู: ตั้งค่า เปลี่ยนชุด ปรับขนาด" },
+            { "", "ลากตัวแมว", "ย้ายไปวางตรงไหนก็ได้บนจอ" },
+            { "", "ลูบหัว / เขย่าเมาส์เร็วๆ", "แมวหลับตาฟิน / ตาโตโหมดล่าเหยื่อ" },
+            { "", "คลิกโดนแมวไม่ได้?", "กด Ctrl + Alt + Shift + P" },
+            { "", "แมวหายไปไหน?", "กดปุ่ม \"ตั้งค่าและชุดแมว\" เรียกกลับ" },
+        };
+        Color[] softs = { Theme.PinkSoft, Theme.MintSoft, Theme.PeachSoft, Theme.LavSoft, Theme.SkySoft };
+        Color[] tints = { Theme.PinkDeep, Theme.MintDeep, Theme.Peach, Theme.Lav, Theme.Sky };
+        for (int i = 0; i < 5; i++)
+            p.Controls.Add(MakeRow(rows[i, 0], rows[i, 1], rows[i, 2], softs[i], tints[i], 0, i * 56, PW, 48));
+    }
+
+    void SetEyeLabel(int e) { eyeLabel.Text = "สีตา  ·  " + CatLook.EyeNames[e]; }
+
+    // ── ตัวช่วยสร้างตัวควบคุม ──
+    Tile MakeTile(string text, string glyph, Color soft, Color tint, float x, float w)
+    {
+        Tile t = new Tile();
+        t.Text = text;
+        t.GlyphChar = glyph;
+        t.Soft = soft;
+        t.Tint = tint;
+        t.Font = Theme.Text(13, FontStyle.Bold);
+        t.Bounds = Theme.R(x, 436, w, 114);
+        body.Controls.Add(t);
+        return t;
+    }
+
+    InfoRow MakeRow(string glyph, string head, string sub, Color soft, Color tint, float x, float y, float w, float h)
+    {
+        InfoRow r = new InfoRow();
+        r.GlyphChar = glyph;
+        r.Head = head;
+        r.Sub = sub;
+        r.Soft = soft;
+        r.Tint = tint;
+        r.HeadFont = Theme.Text(14.5f, FontStyle.Bold);
+        r.SubFont = Theme.Text(13, FontStyle.Regular);
+        r.Bounds = Theme.R(x, y, w, h);
+        return r;
+    }
+
+    static Label MakeLabel(string text, Font font, Color color, float x, float y, float w, float h)
+    {
+        Label l = new Label();
+        l.Text = text;
+        l.Font = font;
+        l.ForeColor = color;
+        l.BackColor = Theme.Card;
+        l.UseMnemonic = false;
+        l.TextAlign = ContentAlignment.MiddleLeft;
+        l.Bounds = Theme.R(x, y, w, h);
+        return l;
+    }
+
+    LinkLabel MakeLink(string text, float x, float y, ContentAlignment align, LinkLabelLinkClickedEventHandler click)
+    {
+        LinkLabel l = new LinkLabel();
+        l.Text = text;
+        l.Font = Theme.Text(13, FontStyle.Regular);
+        l.LinkColor = Theme.Muted;
+        l.ActiveLinkColor = Theme.PinkDeep;
+        l.LinkBehavior = LinkBehavior.HoverUnderline;
+        l.BackColor = Theme.Bg;
+        l.TextAlign = align;
+        l.Bounds = Theme.R(x, y, 220, 22);
+        l.LinkClicked += click;
+        return l;
+    }
+
+    static void Open(string file) { Open(file, null); }
+    static void Open(string file, string args)
+    {
+        try { if (args == null) Process.Start(file); else Process.Start(file, args); } catch { }
+    }
+
+    // ── สถานะ ──
+    void RefreshState()
+    {
+        bool running = Cat.IsRunning();
+        ApplyState(running, running && Cat.IsElevated());
+    }
+
+    void ApplyState(bool running, bool game)
+    {
+        gameMode = game;
+        hero.GameMode = game;
+        gameTile.Text = game ? "กลับ\nโหมดปกติ" : "โหมด\nเล่นเกม";
+        gameTile.Soft = game ? Theme.MintSoft : Theme.LavSoft;
+        gameTile.Tint = game ? Theme.MintDeep : Theme.Lav;
+        gameTile.Invalidate();
+        tips.SetToolTip(gameTile, game
+            ? "ตอนนี้แมวอยู่โหมดเล่นเกม (สิทธิ์แอดมิน)\nกดเพื่อพาแมวกลับโหมดปกติ ไม่ต้องกดยืนยันอะไร"
+            : "บางเกมรันแบบแอดมิน ทำให้แมวไม่ขยับตามคีย์บอร์ด\nกดแล้วเลือก Yes ที่หน้าต่างของ Windows");
+
+        hero.Awake = running;
+        header.Awake = running;
+        hero.Btn.Text = running ? "ให้แมวไปนอน  (ปิด)" : "ปลุกแมว  (เปิด)";
+        hero.Btn.Fill = running ? Theme.Pink : Theme.Mint;
+        hero.Btn.HoverFill = running ? Theme.PinkDeep : Theme.MintDeep;
+        hero.Btn.Invalidate();
+
+        bool muted = Sound.IsMuted;
+        soundTile.Text = muted ? "เปิดเสียง\nแมว" : "ปิดเสียง\nแมว";
+        soundTile.GlyphChar = muted ? "" : "";
+        soundTile.Soft = muted ? Color.FromArgb(238, 234, 236) : Theme.SkySoft;
+        soundTile.Tint = muted ? Theme.Muted : Theme.Sky;
+        soundTile.Invalidate();
+
+        // ค่าที่ผู้ใช้กำลังเลือกอยู่ (ยังไม่ส่งให้แมว) ต้องไม่ถูกค่าเก่าใน registry ทับ
+        if (!pending.Any && !size.Dragging && !keyVol.Dragging && !purrVol.Dragging) SyncFromRegistry();
+        hero.Invalidate();
+    }
+
+    void SyncFromRegistry()
+    {
+        loading = true;
+        autoStart.Checked = Cat.AutoStart;
+        lang.Selected = Cat.GetLanguage();
+        keys.Selected = Sound.KeyProfile;
+
+        bool custom = Prefs.HasCustomSkin;
+        int coat = Prefs.Coat, eye = Prefs.Eye;
+        coats.Selected = custom ? -1 : coat;
+        customNote.Visible = custom;
+        eyes.Selected = eye;
+        SetEyeLabel(eye);
+        hero.Coat = CatLook.Coats[coat];
+        hero.Eye = CatLook.EyeColors[eye];
+
+        size.Value = Prefs.ScalePct;
+        sizeVal.Text = Prefs.ScalePct + "%";
+        keyVol.Value = Prefs.KeyVolume;
+        keyVolVal.Text = Prefs.KeyVolume + "%";
+        purrVol.Value = Prefs.PurrVolume;
+        purrVolVal.Text = Prefs.PurrVolume + "%";
+        loading = false;
+    }
+
+    // ใช้ตอนทดสอบหน้าตาเท่านั้น: บังคับสถานะโดยไม่ดูแมวจริง
+    public void ForceState(bool awake, bool game, int tab)
+    {
+        poll.Stop();
+        ApplyState(awake, awake && game);
+        tabs.Selected = tab;
+        ShowPage(tab);
+    }
+
+    // ── งานที่ต้องรอ (ทำในเธรดพื้นหลัง หน้าต่างไม่ค้าง) ──
+    async void Run(string busyText, Action work)
+    {
+        if (busy) return;
+        busy = true;
+        hero.Busy = true;
+        hero.BusyText = busyText;
+        hero.Invalidate();
+        Control[] lockable = { hero.Btn, menuTile, soundTile, gameTile, right };
+        foreach (Control c in lockable) c.Enabled = false;
+        UseWaitCursor = true;
+        try { await Task.Run(work); }
+        finally
+        {
+            UseWaitCursor = false;
+            foreach (Control c in lockable) c.Enabled = true;
+            hero.Busy = false;
+            busy = false;
+            RefreshState();
+            if (pending.Any) pending.Later();
+        }
+    }
+
+    // แมวบันทึกค่าของตัวเองทับตอนปิด จึงต้อง: ปิดแมว → เขียนค่าทั้งหมด → เปิดกลับในโหมดเดิม
+    void ApplyPending()
+    {
+        if (busy) { pending.Later(); return; }
+        Action[] writes = pending.Take();
+        if (writes.Length == 0) return;
+        bool running = Cat.IsRunning();
+        bool elevated = running && Cat.IsElevated();
+        Run(running ? "กำลังส่งค่าใหม่ให้แมว…" : "กำลังบันทึก…", delegate
+        {
+            if (running) Cat.Stop();
+            foreach (Action w in writes) w();
+            if (running)
+            {
+                bool ok = elevated ? Cat.Start(true) : Cat.StartNormal();
+                if (ok) Cat.WaitFor(true, 6000);
+            }
+        });
+    }
+
+    void Toggle()
+    {
+        if (Cat.IsRunning()) Run("กำลังพาแมวไปนอน…", delegate { Cat.Stop(); });
+        else Run("กำลังปลุกแมว…", delegate { if (Cat.Start(false)) Cat.WaitFor(true, 5000); });
+    }
+
+    void OpenMenu()
+    {
+        Run("กำลังเรียกแมว…", delegate
+        {
+            if (!Cat.IsRunning())
+            {
+                if (!Cat.Start(false) || !Cat.WaitFor(true, 5000)) return;
+                Thread.Sleep(600);
+            }
+            Cat.OpenMenu();
+        });
+    }
+
+    void AdminMode()
+    {
+        Run("รอการยืนยันจาก Windows…", delegate { if (Cat.Start(true)) Cat.WaitFor(true, 6000); });
+    }
+
+    void BackToNormal()
+    {
+        Run("กำลังพาแมวกลับโหมดปกติ…", delegate
+        {
+            Cat.Stop();
+            if (Cat.StartNormal()) Cat.WaitFor(true, 5000);
+        });
+    }
+
+    void ToggleSound()
+    {
+        bool mute = !Sound.IsMuted;
+        pending.Put("mute", delegate { Sound.SetMuted(mute); });
+        pending.Now(); // ปุ่มเดียวจบ ไม่ต้องรอ
+    }
+}
